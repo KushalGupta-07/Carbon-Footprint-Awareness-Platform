@@ -23,6 +23,7 @@ EcoTrack is a premium, fully self-contained web application that helps individua
 - [Carbon Grading System](#carbon-grading-system)
 - [Personalized Tips Engine](#personalized-tips-engine)
 - [Daily Habit Tracker](#daily-habit-tracker)
+- [Urban Air Quality Assistant](#urban-air-quality-assistant)
 - [Benchmarks & Global Context](#benchmarks--global-context)
 - [Data Persistence](#data-persistence)
 - [Accessibility](#accessibility)
@@ -306,6 +307,20 @@ Tips are **conditional** — e.g. the EV tip only appears if you drive more than
 | 💡 Turned off unused lights & devices | 0.4 kg |
 | 🌿 Bought local/seasonal produce | 0.7 kg |
 | 🚗 Carpooled with someone | 1.0 kg |
+
+---
+
+## 🌤️ Urban Air Quality Assistant
+
+The Urban Air Quality Assistant provides live air-quality readings for searched cities or the user's current location:
+
+- Uses the Open-Meteo Geocoding API to resolve city names
+- Uses the Open-Meteo Air Quality API for US AQI and pollutant readings
+- Displays PM2.5, PM10, ozone, NO₂, and CO values
+- Converts US AQI values into health categories and outdoor activity guidance
+- Supports browser geolocation with graceful permission and error handling
+
+No API key is required. Readings are informational and should not replace official local health advisories.
 
 ---
 
