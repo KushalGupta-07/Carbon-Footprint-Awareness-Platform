@@ -1111,6 +1111,156 @@ function debounce(fn, delay) {
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), delay); };
 }
 
+// ── Urban Air Quality Assistant ─────────────────────────────────
+function getAqiCategory(aqi) {
+  if (!Number.isFinite(aqi)) return { label: 'Unavailable', color: '#558b6e', advice: 'Air quality data is temporarily unavailable.' };
+  if (aqi <= 50) return { label: 'Good', color: '#00e676', advice: 'Air quality is satisfactory. It is a good time for outdoor activities.' };
+  if (aqi <= 100) return { label: 'Moderate', color: '#ffa726', advice: 'Most people can be active outdoors. Sensitive individuals may prefer lighter activity.' };
+  if (aqi <= 150) return { label: 'Unhealthy for Sensitive Groups', color: '#ff7043', advice: 'Children, older adults, and people with respiratory or heart conditions should reduce prolonged outdoor exertion.' };
+  if (aqi <= 200) return { label: 'Unhealthy', color: '#ef5350', advice: 'Limit prolonged outdoor exertion and consider moving activities indoors.' };
+  if (aqi <= 300) return { label: 'Very Unhealthy', color: '#ab47bc', advice: 'Avoid strenuous outdoor activity and keep windows closed when possible.' };
+  return { label: 'Hazardous', color: '#7e57c2', advice: 'Stay indoors when possible and follow local public health guidance.' };
+}
+
+function setAirStatus(message) {
+  const status = $('#air-status');
+  if (status) status.textContent = message;
+}
+
+async function fetchAirQuality(latitude, longitude, locationName) {
+  setAirStatus('Loading live air-quality data...');
+  const button = $('#air-search-btn');
+  const locationButton = $('#air-location-btn');
+  if (button) button.disabled = true;
+  if (locationButton) locationButton.disabled = true;
+
+  try {
+    const params = new URLSearchParams({
+      latitude: String(latitude),
+      longitude: String(longitude),
+      current: 'us_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone',
+      timezone: 'auto',
+    });
+    const response = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${params}`);
+    if (!response.ok) throw new Error(`Air-quality service returned ${response.status}`);
+    const data = await response.json();
+    const current = data.current;
+    if (!current) throw new Error('No current readings are available');
+
+    const aqi = Number(current.us_aqi);
+    const category = getAqiCategory(aqi);
+    const pollutants = [
+      ['PM2.5', current.pm2_5, 'µg/m³'],
+      ['PM10', current.pm10, 'µg/m³'],
+      ['Ozone', current.ozone, 'µg/m³'],
+      ['NO₂', current.nitrogen_dioxide, 'µg/m³'],
+      ['CO', current.carbon_monoxide, 'µg/m³'],
+    ];
+
+    const results = $('#air-quality-results');
+    if (results) {
+      results.innerHTML = `
+        <div class="aq-summary">
+          <div>
+            <div class="aq-location">${escapeHTML(locationName)}</div>
+            <div class="aq-label">US Air Quality Index</div>
+          </div>
+          <div class="aq-score" style="--aq-color:${category.color}">
+            <strong>${Number.isFinite(aqi) ? Math.round(aqi) : '--'}</strong>
+            <span>${escapeHTML(category.label)}</span>
+          </div>
+        </div>
+        <p class="aq-advice">${escapeHTML(category.advice)}</p>
+        <div class="aq-pollutants" role="list" aria-label="Current pollutant readings">
+          ${pollutants.map(([name, value, unit]) => `
+            <div class="aq-pollutant" role="listitem">
+              <span>${escapeHTML(name)}</span>
+              <strong>${Number.isFinite(Number(value)) ? Number(value).toFixed(1) : '--'} <small>${escapeHTML(unit)}</small></strong>
+            </div>`).join('')}
+        </div>
+        <p class="aq-source">Updated ${escapeHTML(current.time || 'recently')} · Data: Open-Meteo</p>`;
+    }
+
+    setAirStatus(`Showing live air quality for ${locationName}.`);
+    showToast('Air quality updated', `${category.label} · US AQI ${Number.isFinite(aqi) ? Math.round(aqi) : 'N/A'}`, '🌤️', 4500);
+  } catch (error) {
+    setAirStatus(error.message || 'Unable to load air-quality data.');
+    const results = $('#air-quality-results');
+    if (results) {
+      results.innerHTML = `
+        <div class="aq-empty">
+          <div class="aq-empty-icon" aria-hidden="true">⚠️</div>
+          <div><div class="aq-empty-title">Unable to load live readings</div><p>Please check your connection and try again.</p></div>
+        </div>`;
+    }
+  } finally {
+    if (button) button.disabled = false;
+    if (locationButton) locationButton.disabled = false;
+  }
+}
+
+async function searchAirQualityCity() {
+  const input = $('#air-city-input');
+  const city = input ? input.value.trim() : '';
+  if (!city) {
+    setAirStatus('Enter a city name first.');
+    if (input) input.focus();
+    return;
+  }
+
+  setAirStatus(`Finding ${city}...`);
+  try {
+    const params = new URLSearchParams({ name: city, count: '1', language: 'en', format: 'json' });
+    const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${params}`);
+    if (!response.ok) throw new Error(`Location service returned ${response.status}`);
+    const data = await response.json();
+    if (!data.results || data.results.length === 0) throw new Error(`Could not find "${city}".`);
+
+    const place = data.results[0];
+    const country = place.country ? `, ${place.country}` : '';
+    const locationName = `${place.name}${country}`;
+    await fetchAirQuality(place.latitude, place.longitude, locationName);
+  } catch (error) {
+    setAirStatus(error.message || 'Unable to find that location.');
+  }
+}
+
+function setupAirQuality() {
+  const searchButton = $('#air-search-btn');
+  const locationButton = $('#air-location-btn');
+  const input = $('#air-city-input');
+
+  if (searchButton) searchButton.addEventListener('click', searchAirQualityCity);
+  if (input) input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') searchAirQualityCity();
+  });
+
+  if (locationButton) {
+    locationButton.addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        setAirStatus('Geolocation is not supported by this browser.');
+        return;
+      }
+      setAirStatus('Getting your location...');
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { latitude, longitude } = position.coords;
+          fetchAirQuality(latitude, longitude, 'Your Current Location');
+        },
+        (error) => {
+          const messages = {
+            1: 'Location access was denied. Search for a city instead.',
+            2: 'Your location could not be determined.',
+            3: 'Location request timed out.',
+          };
+          setAirStatus(messages[error.code] || 'Unable to get your location.');
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+      );
+    });
+  }
+}
+
 // ── Initialization ────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
   loadState();
@@ -1121,6 +1271,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupScrollReveal();
   setupCalculator();
   setupTracker();
+  setupAirQuality();
 
   updateDashboard();
   updateInsightsSection();
